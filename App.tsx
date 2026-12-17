@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { SafeAreaView, ScrollView, Text } from 'react-native';
 import { Skia } from '@shopify/react-native-skia';
-import { createSerializable, scheduleOnUI } from 'react-native-worklets';
+import { createSerializable, runOnUISync, scheduleOnUI } from 'react-native-worklets';
+import { NitroModules } from 'react-native-nitro-modules';
 import { CARDS, MenuLike } from './MenuLike';
 
 declare const performance: { now(): number };
@@ -62,7 +63,14 @@ const runBenchmark = async () => {
     createSerializable(value);
   };
   const path = Skia.Path.Make() as unknown as Record<string, unknown>;
+  // A real HybridObject must still reach the UI runtime through Nitro's pack()/unpack().
+  const proxy = NitroModules;
+  const uiResult = runOnUISync(() => {
+    'worklet';
+    return `${proxy.name} ${proxy.version}`;
+  });
   const lines = [
+    `HybridObject on the UI runtime: ${uiResult} (JS: ${proxy.name} ${proxy.version})`,
     `serializers, in order: ${JSON.stringify(registry)}`,
     `Skia path has dispose: ${typeof path.dispose}, equals: ${typeof path.equals}`,
     `${COUNT} class instances, createSerializable: ${time(i => new Point(i, i), serialize).toFixed(1)} ms`,

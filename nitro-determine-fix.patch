@@ -1,30 +1,32 @@
---- a/node_modules/react-native-nitro-modules/src/worklets/installWorkletsSupport.ts	2026-12-16 20:54:14
-+++ b/node_modules/react-native-nitro-modules/src/worklets/installWorkletsSupport.ts	2026-12-16 20:54:23
-@@ -1,23 +1,49 @@
+--- a/node_modules/react-native-nitro-modules/src/worklets/installWorkletsSupport.ts
++++ b/node_modules/react-native-nitro-modules/src/worklets/installWorkletsSupport.ts
+@@ -1,23 +1,43 @@
  import type { HybridObject } from '../HybridObject'
++import type { NitroModulesProxy } from '../NitroModulesProxy'
  import { NitroModules } from '../NitroModules'
  
-+type NitroProxy = ReturnType<typeof NitroModules.box<typeof NitroModules>> extends {
-+  unbox(): infer T
++declare global {
++  /**
++   * The unboxed `NitroModulesProxy` of the current Runtime, kept by `determine()` and `pack()`.
++   */
++  var __nitroWorkletsProxy: NitroModulesProxy | undefined
 +}
-+  ? T
-+  : never
 +
  export function installWorkletsSupport() {
    try {
-     const { registerCustomSerializable } =
-       require('react-native-worklets') as typeof import('react-native-worklets')
+-    const { registerCustomSerializable } =
+-      require('react-native-worklets') as typeof import('react-native-worklets')
++    const { registerCustomSerializable } = require('react-native-worklets') as typeof import('react-native-worklets')
  
      const boxedNitroProxy = NitroModules.box(NitroModules)
-+    // unbox() is a native call. The unboxed proxy belongs to the runtime that
-+    // unboxed it, so keep one per runtime on its global object.
-+    const getNitroProxy = (): NitroProxy => {
++    // Worklets calls determine() for every non-plain object it sends to another Runtime,
++    // so unbox the proxy once per Runtime instead of on every call.
++    const getNitroProxy = (): NitroModulesProxy => {
 +      'worklet'
-+      const g = globalThis as { __nitroWorkletsProxy?: NitroProxy }
-+      let proxy = g.__nitroWorkletsProxy
-+      if (proxy === undefined) {
++      let proxy = globalThis.__nitroWorkletsProxy
++      if (proxy == null) {
 +        proxy = boxedNitroProxy.unbox()
-+        g.__nitroWorkletsProxy = proxy
++        globalThis.__nitroWorkletsProxy = proxy
 +      }
 +      return proxy
 +    }
@@ -34,16 +36,10 @@
          'worklet'
 -        const nitroProxy = boxedNitroProxy.unbox()
 -        return nitroProxy.isHybridObject(value)
-+        // Every HybridObject has equals() and dispose(), so an object without
-+        // them is not one, and we can answer without a native call.
-+        if (
-+          typeof value !== 'object' ||
-+          value == null ||
-+          typeof (value as { dispose?: unknown }).dispose !== 'function' ||
-+          typeof (value as { equals?: unknown }).equals !== 'function'
-+        ) {
-+          return false
-+        }
++        // Every HybridObject has equals() and dispose(), so anything without them
++        // (like a class instance) needs no native call.
++        if (!('equals' in value) || typeof value.equals !== 'function') return false
++        if (!('dispose' in value) || typeof value.dispose !== 'function') return false
 +        return getNitroProxy().isHybridObject(value)
        },
        pack(value) {
