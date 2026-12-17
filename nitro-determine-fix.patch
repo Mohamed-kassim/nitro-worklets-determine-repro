@@ -1,0 +1,56 @@
+--- a/node_modules/react-native-nitro-modules/src/worklets/installWorkletsSupport.ts	2026-12-16 20:54:14
++++ b/node_modules/react-native-nitro-modules/src/worklets/installWorkletsSupport.ts	2026-12-16 20:54:23
+@@ -1,23 +1,49 @@
+ import type { HybridObject } from '../HybridObject'
+ import { NitroModules } from '../NitroModules'
+ 
++type NitroProxy = ReturnType<typeof NitroModules.box<typeof NitroModules>> extends {
++  unbox(): infer T
++}
++  ? T
++  : never
++
+ export function installWorkletsSupport() {
+   try {
+     const { registerCustomSerializable } =
+       require('react-native-worklets') as typeof import('react-native-worklets')
+ 
+     const boxedNitroProxy = NitroModules.box(NitroModules)
++    // unbox() is a native call. The unboxed proxy belongs to the runtime that
++    // unboxed it, so keep one per runtime on its global object.
++    const getNitroProxy = (): NitroProxy => {
++      'worklet'
++      const g = globalThis as { __nitroWorkletsProxy?: NitroProxy }
++      let proxy = g.__nitroWorkletsProxy
++      if (proxy === undefined) {
++        proxy = boxedNitroProxy.unbox()
++        g.__nitroWorkletsProxy = proxy
++      }
++      return proxy
++    }
+     registerCustomSerializable({
+       name: 'nitro.HybridObject',
+       determine(value): value is HybridObject<{}> {
+         'worklet'
+-        const nitroProxy = boxedNitroProxy.unbox()
+-        return nitroProxy.isHybridObject(value)
++        // Every HybridObject has equals() and dispose(), so an object without
++        // them is not one, and we can answer without a native call.
++        if (
++          typeof value !== 'object' ||
++          value == null ||
++          typeof (value as { dispose?: unknown }).dispose !== 'function' ||
++          typeof (value as { equals?: unknown }).equals !== 'function'
++        ) {
++          return false
++        }
++        return getNitroProxy().isHybridObject(value)
+       },
+       pack(value) {
+         'worklet'
+-        const nitroProxy = boxedNitroProxy.unbox()
+-        return nitroProxy.box(value)
++        return getNitroProxy().box(value)
+       },
+       unpack(value) {
+         'worklet'
